@@ -1,0 +1,226 @@
+# ============================================================
+#  ESP32_MQTT_TempHum_OTA  —  PlatformIO + ESP-IDF (ESP32-S3)
+# ============================================================
+
+# ------------------------------------------------------------
+#  PlatformIO
+# ------------------------------------------------------------
+.pio/
+.pioenvs/
+.piolibdeps/
+.pio.nosync
+lib/readme.txt
+
+# Dependencies fetched by PlatformIO / IDF Component Manager
+managed_components/
+dependencies.lock
+
+# ------------------------------------------------------------
+#  ESP-IDF / CMake / Ninja
+# ------------------------------------------------------------
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+.ninja_deps
+.ninja_log
+build.ninja
+rules.ninja
+
+# sdkconfig is generated from platformio.ini + sdkconfig.defaults.
+# Only sdkconfig.defaults belongs in the repository.
+# To version the full sdkconfig (e.g. after a manual menuconfig),
+# comment out the two lines below.
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+!sdkconfig.ci
+sdkconfig.old
+
+# ------------------------------------------------------------
+#  Secrets: WiFi, MQTT broker, OTA, TLS
+#  (never commit passwords or firmware signing keys)
+# ------------------------------------------------------------
+secrets.h
+secrets.hpp
+include/secrets.h
+include/credentials.h
+src/secrets.h
+credentials.h
+config_secret.*
+.env
+.env.*
+!.env.example
+
+# Certificates and keys (MQTTS / HTTPS OTA / Secure Boot / Flash Encryption)
+*.pem
+*.der
+*.crt
+*.cer
+*.key
+*.p12
+*.pfx
+*.jks
+!certs/*_ca.pem.example
+secure_boot_signing_key.pem
+flash_encryption_key.bin
+*_signing_key.pem
+espsecure_*.bin
+keys/
+
+# ------------------------------------------------------------
+#  Firmware / flash / OTA artifacts
+# ------------------------------------------------------------
+*.bin
+*.elf
+*.map
+*.hex
+*.uf2
+*.a
+*.o
+*.obj
+*.d
+*.su
+*.lst
+*.img
+firmware/
+release/
+ota_bin/
+bootloader.bin
+partition-table.bin
+spiffs.bin
+littlefs.bin
+*.spiffs
+*.littlefs
+
+# Flash dumps / core dumps / serial monitor logs
+*.coredump
+coredump*.bin
+flash_dump*.bin
+*.log
+logs/
+monitor_*.txt
+
+# ------------------------------------------------------------
+#  Tests (Unity / PlatformIO test) and static analysis
+# ------------------------------------------------------------
+.pio/test/
+test_output/
+coverage/
+*.gcda
+*.gcno
+*.gcov
+lcov.info
+cppcheck-report.*
+.scannerwork/
+
+# ------------------------------------------------------------
+#  VS Code  (extensions.json is KEPT — shared extension list)
+# ------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.vscode/.browse.c_cpp.db*
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch/
+.vscode/settings.json
+
+# ------------------------------------------------------------
+#  Other IDEs / editors
+# ------------------------------------------------------------
+.idea/
+*.iml
+.clangd/
+.cache/
+.ccls-cache/
+*.code-workspace
+.eclipse/
+.cproject
+.project
+.settings/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+.\#*
+\#*\#
+
+# ------------------------------------------------------------
+#  Python (helper scripts, esptool, venv, MQTT tooling)
+# ------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ------------------------------------------------------------
+#  Node / web (future dashboard, Home Assistant addon, OTA WebUI)
+# ------------------------------------------------------------
+node_modules/
+dist/
+.next/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ------------------------------------------------------------
+#  Docker / MQTT broker / databases (local test stack)
+# ------------------------------------------------------------
+docker-compose.override.yml
+mosquitto/data/
+mosquitto/log/
+influxdb/data/
+grafana/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------------------------------------------------------
+#  Documentation / KiCad / schematics (future sensor board)
+# ------------------------------------------------------------
+docs/_build/
+docs/html/
+doxygen_output/
+*-backups/
+*.kicad_pcb-bak
+*.kicad_sch-bak
+*.kicad_prl
+fp-info-cache
+gerbers/
+*.net
+
+# ------------------------------------------------------------
+#  Operating system
+# ------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+.DS_Store
+.AppleDouble
+.Spotlight-V100
+.Trashes
+
+# ------------------------------------------------------------
+#  Archives and temporary files
+# ------------------------------------------------------------
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
