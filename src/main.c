@@ -9,15 +9,15 @@
 #include "nvs_flash.h"
 #include "driver/gpio.h"
 #include "inttypes.h"
+#include "secrets.h" // WIFI_SSID, WIFI_PASS
 
 
 #define LED_PIN GPIO_NUM_5              // Status LED
 
 static const char *TAG = "ESP_MQTT_OTA_TempHum";
 
-#define WIFI_SSID      "name123"               // WiFi name
-#define WIFI_PASS      "password123"           // WiFi password
-// #define MAXIMUM_RETRY   5            // Retry number 
+// #define WIFI_SSID                  // WiFi name -> shown in: secrets.hexample
+// #define WIFI_PASS                 // WiFi password -> shown in: secrets.example
 
 static int s_retry_num = 0;
 
@@ -140,5 +140,4 @@ void app_main() {
 
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
-
 }
