@@ -22,6 +22,9 @@ static const char *TAG = "sensor";
 #define TEMP_CMD               0xF3          // trigger temperature measurement
 #define HUM_CMD                0xF5          // trigger humidity measurement
 
+#define SOFT_RESET             0xFE
+#define SOFT_RESET_TIME       15         // 15 ms (datasheet)
+
 // Datasheet max conversion time: temp 50 ms, humidity 16 ms. Use 50 ms for both.
 #define HTU21D_CONV_DELAY_MS   50
 
@@ -82,6 +85,13 @@ esp_err_t sensor_init(void)
         .scl_speed_hz = I2C_MASTER_FREQ_HZ,
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(s_bus, &dev_config, &s_dev), TAG, "add device failed");
+
+    // Soft reset: restore the user register to defaults and clear any stale state.
+    // Doubles as a presence check — a missing sensor NACKs here and init fails early.
+    uint8_t cmd = SOFT_RESET;
+    ESP_RETURN_ON_ERROR(i2c_master_transmit(s_dev, &cmd, 1, I2C_MASTER_TIMEOUT_MS),
+                        TAG, "soft reset failed");
+    vTaskDelay(pdMS_TO_TICKS(SOFT_RESET_TIME));
 
     ESP_LOGI(TAG, "HTU21D ready (SDA=%d, SCL=%d)", I2C_MASTER_SDA_IO, I2C_MASTER_SCL_IO);
     return ESP_OK;
