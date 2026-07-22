@@ -9,6 +9,7 @@
 #include "nvs_flash.h"
 #include "driver/gpio.h"
 #include "inttypes.h"
+#include "esp_timer.h"
 #include "secrets.h" // WIFI_SSID, WIFI_PASS
 
 
@@ -21,14 +22,19 @@ static const char *TAG = "ESP_MQTT_OTA_TempHum";
 
 static int s_retry_num = 0;
 
+static esp_timer_handle_t s_reconnect_timer;
+
+// One-shot timer callback: fires after the backoff delay and retries the connection.
+static void reconnect_cb(void *arg) {
+    esp_wifi_connect();
+}
+
 /* FreeRTOS event group to signal when we are connected*/
 static EventGroupHandle_t s_wifi_event_group;
 
-/* The event group allows multiple bits for each event, but we only care about two events:
- * - we are connected to the AP with an IP
- * - we failed to connect after the maximum amount of retries */
+/* Event group bit, set by event_handler() once we are connected to the AP with an IP.
+ * There is no "fail" bit: the reconnect timer retries forever, so there is no give-up state. */
 #define WIFI_CONNECTED_BIT BIT0
-#define WIFI_FAIL_BIT      BIT1
 
 static void event_handler(void* arg, esp_event_base_t event_base,
                                 int32_t event_id, void* event_data)
@@ -38,11 +44,14 @@ static void event_handler(void* arg, esp_event_base_t event_base,
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
         gpio_set_level(LED_PIN, 0);                                     // link lost
-        uint32_t delay_ms = 1000 << (s_retry_num < 5 ? s_retry_num : 5); // 1s -> 32s
+        uint32_t delay_ms = 1000 << (s_retry_num < 5 ? s_retry_num : 5); // 1s ... 32s
         if (s_retry_num < 5) s_retry_num++;
         ESP_LOGW(TAG, "disconnected, retry in %" PRIu32 " ms", delay_ms);
-        vTaskDelay(pdMS_TO_TICKS(delay_ms));
-        esp_wifi_connect();
+        // Non-blocking backoff: arm a one-shot timer instead of blocking the event loop.
+        esp_err_t err = esp_timer_start_once(s_reconnect_timer, (uint64_t)delay_ms * 1000);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "reconnect timer not armed: %s", esp_err_to_name(err));
+        }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* event = (ip_event_got_ip_t*) event_data;
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
@@ -88,31 +97,28 @@ void wifi_init_sta(void)
 #endif
         },
     };
+    // Create the one-shot timer used for non-blocking WiFi reconnect backoff.
+    const esp_timer_create_args_t reconnect_timer_args = {
+        .callback = &reconnect_cb,
+        .name     = "wifi_reconnect",
+    };
+    ESP_ERROR_CHECK(esp_timer_create(&reconnect_timer_args, &s_reconnect_timer));
+
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA) );
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config) );
     ESP_ERROR_CHECK(esp_wifi_start() );
 
     ESP_LOGI(TAG, "wifi_init_sta finished.");
 
-    /* Waiting until either the connection is established (WIFI_CONNECTED_BIT) or connection failed for the maximum
-     * number of re-tries (WIFI_FAIL_BIT). The bits are set by event_handler() (see above) */
-    EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group,
-            WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
+    /* Block here until the first successful connection. The reconnect timer keeps
+     * retrying in the background, so this waits as long as needed instead of giving up. */
+    xEventGroupWaitBits(s_wifi_event_group,
+            WIFI_CONNECTED_BIT,
             pdFALSE,
             pdFALSE,
             portMAX_DELAY);
 
-    /* xEventGroupWaitBits() returns the bits before the call returned, hence we can test which event actually
-     * happened. */
-    if (bits & WIFI_CONNECTED_BIT) {
-        ESP_LOGI(TAG, "connected to ap SSID: %s",
-                 WIFI_SSID);
-    } else if (bits & WIFI_FAIL_BIT) {
-        ESP_LOGI(TAG, "Failed to connect to SSID: %s",
-                 WIFI_SSID);
-    } else {
-        ESP_LOGE(TAG, "UNEXPECTED EVENT");
-    }
+    ESP_LOGI(TAG, "connected to ap SSID: %s", WIFI_SSID);
 }
 
 
