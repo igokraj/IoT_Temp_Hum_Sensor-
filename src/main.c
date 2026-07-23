@@ -5,9 +5,9 @@
 #include "freertos/task.h"
 
 #include "config.h"     // Pins definitions 
-#include "wifi.h"
-#include "sensor.h"
-#include "mqtt.h"
+#include "wifi/wifi.h"
+#include "sensor/sensor.h"
+#include "mqtt/mqtt.h"
 
 static const char *TAG = "app";
 
