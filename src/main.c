@@ -7,13 +7,16 @@
 #include "config.h"     // Pins definitions 
 #include "wifi.h"
 #include "sensor.h"
+#include "mqtt.h"
 
 static const char *TAG = "app";
 
 // Configure the status LED as a push-pull output.
 static void led_init(void) {
-    gpio_reset_pin(LED_PIN);
-    gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(WIFI_LED_PIN);
+    gpio_set_direction(WIFI_LED_PIN, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(MQTT_LED_PIN);
+    gpio_set_direction(MQTT_LED_PIN, GPIO_MODE_OUTPUT);
 }
 
 void app_main(void) {
@@ -30,19 +33,22 @@ void app_main(void) {
 
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
+    mqtt_start();
 
 
     ESP_ERROR_CHECK(sensor_init());
     while (1) {
-    float t;
-    float h;
+        float t;
+        float h;
 
-    if(sensor_read(&t, &h) == ESP_OK) {
-     ESP_LOGI(TAG, "Temaprature is: %.2f C, Humidity is: %.2f %%", t, h);
-    }
-    else {
-     ESP_LOGI(TAG, "sensor_read failed");
-    }
-    vTaskDelay(pdMS_TO_TICKS(2000));
+        if (sensor_read(&t, &h) == ESP_OK) {
+            ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
+            if (mqtt_publish_reading(t, h) != ESP_OK) {
+                ESP_LOGW(TAG, "MQTT publish skipped!");
+            }
+        } else {
+            ESP_LOGI(TAG, "sensor_read failed!");
+        }
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
 }
