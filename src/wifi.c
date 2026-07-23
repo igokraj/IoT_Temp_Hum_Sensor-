@@ -35,7 +35,7 @@ static void event_handler(void *arg, esp_event_base_t event_base,
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
-        gpio_set_level(LED_PIN, 0);                                      // link lost
+        gpio_set_level(WIFI_LED_PIN, 0);                                      // link lost
         uint32_t delay_ms = 1000 << (s_retry_num < 5 ? s_retry_num : 5); // 1s ... 32s
         if (s_retry_num < 5) s_retry_num++;
         ESP_LOGW(TAG, "disconnected, retry in %" PRIu32 " ms", delay_ms);
@@ -48,7 +48,7 @@ static void event_handler(void *arg, esp_event_base_t event_base,
         ip_event_got_ip_t *event = (ip_event_got_ip_t *) event_data;
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_num = 0;
-        gpio_set_level(LED_PIN, 1);                                      // link up
+        gpio_set_level(WIFI_LED_PIN, 1);                                      // link up
         xEventGroupSetBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
     }
 }

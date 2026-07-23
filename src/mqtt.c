@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include "config.h"     // Pins definitions 
+#include "driver/gpio.h"
 
 #include "esp_log.h"
 #include "mqtt_client.h"
@@ -25,13 +26,16 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
     case MQTT_EVENT_CONNECTED:
         s_connected = true;
         ESP_LOGI(TAG, "Connected to broker");
+        gpio_set_level(MQTT_LED_PIN, 1);
         break;
     case MQTT_EVENT_DISCONNECTED:
         s_connected = false;
         ESP_LOGW(TAG, "Disconnected, client will retry automatically");
+        gpio_set_level(MQTT_LED_PIN, 0);
         break;
     case MQTT_EVENT_ERROR:
         ESP_LOGE(TAG, "MQTT error");
+        gpio_set_level(MQTT_LED_PIN, 0);
         break;
     default:
         break;

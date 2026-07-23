@@ -13,8 +13,10 @@ static const char *TAG = "app";
 
 // Configure the status LED as a push-pull output.
 static void led_init(void) {
-    gpio_reset_pin(LED_PIN);
-    gpio_set_direction(LED_PIN, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(WIFI_LED_PIN);
+    gpio_set_direction(WIFI_LED_PIN, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(MQTT_LED_PIN);
+    gpio_set_direction(MQTT_LED_PIN, GPIO_MODE_OUTPUT);
 }
 
 void app_main(void) {
