@@ -8,8 +8,12 @@
 #include "wifi/wifi.h"
 #include "sensor/sensor.h"
 #include "mqtt/mqtt.h"
+#include "ota/ota.h"
 
 static const char *TAG = "app";
+
+#define BLINK_MS 100
+
 
 // Configure the status LED as a push-pull output.
 static void led_init(void) {
@@ -17,6 +21,8 @@ static void led_init(void) {
     gpio_set_direction(WIFI_LED_PIN, GPIO_MODE_OUTPUT);
     gpio_reset_pin(MQTT_LED_PIN);
     gpio_set_direction(MQTT_LED_PIN, GPIO_MODE_OUTPUT);
+    gpio_reset_pin(SENSOR_LED); 
+    gpio_set_direction(SENSOR_LED, GPIO_MODE_OUTPUT); 
 }
 
 void app_main(void) {
@@ -35,8 +41,12 @@ void app_main(void) {
     wifi_init_sta();
     mqtt_start();
 
-
     ESP_ERROR_CHECK(sensor_init());
+
+    ota_start();
+
+    bool led_on = false;
+
     while (1) {
         float t;
         float h;
@@ -49,6 +59,11 @@ void app_main(void) {
         } else {
             ESP_LOGI(TAG, "sensor_read failed!");
         }
-        vTaskDelay(pdMS_TO_TICKS(2000));
+        led_on = !led_on;
+        gpio_set_level(SENSOR_LED, led_on);
+        vTaskDelay(pdMS_TO_TICKS(BLINK_MS));
+
+            
+        // vTaskDelay(pdMS_TO_TICKS(2000));
     }
 }
