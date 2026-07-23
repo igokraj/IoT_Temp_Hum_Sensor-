@@ -12,9 +12,6 @@
 
 static const char *TAG = "app";
 
-#define BLINK_MS 100
-
-
 // Configure the status LED as a push-pull output.
 static void led_init(void) {
     gpio_reset_pin(WIFI_LED_PIN);
@@ -61,9 +58,6 @@ void app_main(void) {
         }
         led_on = !led_on;
         gpio_set_level(SENSOR_LED, led_on);
-        vTaskDelay(pdMS_TO_TICKS(BLINK_MS));
-
-            
-        // vTaskDelay(pdMS_TO_TICKS(2000));
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
 }
