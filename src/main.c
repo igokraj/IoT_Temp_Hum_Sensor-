@@ -1,9 +1,12 @@
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "config.h"     // Pins definitions 
 #include "wifi.h"
+#include "sensor.h"
 
 static const char *TAG = "app";
 
@@ -14,7 +17,7 @@ static void led_init(void) {
 }
 
 void app_main(void) {
-    
+
     led_init();
 
     // Initialize NVS (required by the WiFi driver).
@@ -28,5 +31,18 @@ void app_main(void) {
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
 
-   
+
+    ESP_ERROR_CHECK(sensor_init());
+    while (1) {
+    float t;
+    float h;
+
+    if(sensor_read(&t, &h) == ESP_OK) {
+     ESP_LOGI(TAG, "Temaprature is: %.2f C, Humidity is: %.2f %%", t, h);
+    }
+    else {
+     ESP_LOGI(TAG, "sensor_read failed");
+    }
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    }
 }
