@@ -1,4 +1,4 @@
-#pragma once
+#pragma once // add this file only once 
 
 // Initialize WiFi in station mode and block until the first successful connection.
 // Credentials come from secrets.h (WIFI_SSID / WIFI_PASS).
