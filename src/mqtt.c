@@ -1,0 +1,71 @@
+#include <stdio.h>
+#include <stdbool.h>
+#include "config.h"     // Pins definitions 
+
+#include "esp_log.h"
+#include "mqtt_client.h"
+
+
+#include "mqtt.h"
+#include "secrets.h"    // MQTT_URI
+
+#define MQTT_TOPIC  "esp32/sensor"   // single topic, JSON payload
+
+static const char *TAG = "mqtt";
+
+static esp_mqtt_client_handle_t s_client = NULL;
+static volatile bool s_connected = false;   // written by MQTT task, read by app_main
+
+// Runs in the context of the MQTT client task (not app_main!).
+// Keep it short: update state, log — no blocking calls.
+static void mqtt_event_handler(void *arg, esp_event_base_t base,
+                               int32_t event_id, void *event_data)
+{
+    switch ((esp_mqtt_event_id_t)event_id) {
+    case MQTT_EVENT_CONNECTED:
+        s_connected = true;
+        ESP_LOGI(TAG, "Connected to broker");
+        break;
+    case MQTT_EVENT_DISCONNECTED:
+        s_connected = false;
+        ESP_LOGW(TAG, "Disconnected, client will retry automatically");
+        break;
+    case MQTT_EVENT_ERROR:
+        ESP_LOGE(TAG, "MQTT error");
+        break;
+    default:
+        break;
+    }
+}
+
+void mqtt_start(void)
+{
+    const esp_mqtt_client_config_t cfg = {
+        .broker.address.uri = MQTT_URI,
+    };
+
+    s_client = esp_mqtt_client_init(&cfg);
+    ESP_ERROR_CHECK(esp_mqtt_client_register_event(
+        s_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_mqtt_client_start(s_client));
+}
+
+esp_err_t mqtt_publish_reading(float temperature, float humidity)
+{
+    if (s_client == NULL || !s_connected) {
+        return ESP_ERR_INVALID_STATE;   // no broker — skip, next reading in 2 s
+    }
+
+    char json_payload[48];
+
+    int len = snprintf(json_payload, sizeof(json_payload),
+    "{\"t\":%.2f,\"h\":%.2f}", temperature, humidity);
+
+    if (len < 0 || len >= (int)sizeof(json_payload)) {
+        return ESP_FAIL;
+    }
+
+    // QoS 0, no retain: fire-and-forget, a lost sample is replaced in 2 s anyway
+    int msg_id = esp_mqtt_client_publish(s_client, MQTT_TOPIC, json_payload, len, 0, 0);
+    return (msg_id < 0) ? ESP_FAIL : ESP_OK;
+}
