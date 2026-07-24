@@ -56,7 +56,8 @@ void app_main(void) {
         wifi_stop();                 // 2. then WiFi
 
         esp_sleep_enable_timer_wakeup(WAKEUP_TIME);
-        ESP_LOGI(TAG, "Deep sleep for %d s", WAKEUP_TIME / 1000000);
+        ESP_LOGI(TAG, "Deep sleep for %llu s", WAKEUP_TIME / 1000000);
         esp_deep_sleep_start();
 
 }
+

@@ -91,3 +91,10 @@ while(!s_connected) {
 }
 return ESP_OK;
 }
+
+void mqtt_stop(void)
+{
+    if (s_client) {
+        esp_mqtt_client_stop(s_client);
+    }
+}

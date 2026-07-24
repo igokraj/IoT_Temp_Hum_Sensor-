@@ -13,3 +13,7 @@ esp_err_t mqtt_publish_reading(float temperature, float humidity);
 
 
 esp_err_t mqtt_wait_for_connection(uint32_t timeout_ms);
+
+
+// Deep Sleep
+void mqtt_stop(void);
