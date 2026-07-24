@@ -8,6 +8,11 @@
 #include "wifi/wifi.h"
 #include "sensor/sensor.h"
 #include "mqtt/mqtt.h"
+#include "ota/ota.h"
+#include "esp_sleep.h"
+#include "esp_wifi.h"
+
+#define WAKEUP_TIME (60ULL * 1000000)
 
 static const char *TAG = "app";
 
@@ -34,21 +39,25 @@ void app_main(void) {
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
     mqtt_start();
+    sensor_init();
 
-
-    ESP_ERROR_CHECK(sensor_init());
-    while (1) {
-        float t;
-        float h;
-
+    
+    
+    if (mqtt_wait_for_connection(5000) == ESP_OK) {
+        float t, h;
         if (sensor_read(&t, &h) == ESP_OK) {
             ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
-            if (mqtt_publish_reading(t, h) != ESP_OK) {
-                ESP_LOGW(TAG, "MQTT publish skipped!");
-            }
-        } else {
-            ESP_LOGI(TAG, "sensor_read failed!");
+            (mqtt_publish_reading(t, h));
         }
-        vTaskDelay(pdMS_TO_TICKS(2000));
     }
+        ota_check_and_update();
+    
+        mqtt_stop();                 // 1. stop MQTT 
+        wifi_stop();                 // 2. then WiFi
+
+        esp_sleep_enable_timer_wakeup(WAKEUP_TIME);
+        ESP_LOGI(TAG, "Deep sleep for %llu s", WAKEUP_TIME / 1000000);
+        esp_deep_sleep_start();
+
 }
+

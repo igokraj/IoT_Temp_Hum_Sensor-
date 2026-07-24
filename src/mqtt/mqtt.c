@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include "config.h"     // Pins definitions 
 #include "driver/gpio.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include "esp_log.h"
 #include "mqtt_client.h"
@@ -72,4 +74,27 @@ esp_err_t mqtt_publish_reading(float temperature, float humidity)
     // QoS 0, no retain: fire-and-forget, a lost sample is replaced in 2 s anyway
     int msg_id = esp_mqtt_client_publish(s_client, MQTT_TOPIC, json_payload, len, 0, 0);
     return (msg_id < 0) ? ESP_FAIL : ESP_OK;
+}
+
+esp_err_t mqtt_wait_for_connection(uint32_t timeout_ms) {
+
+const TickType_t step = pdMS_TO_TICKS(100);
+const TickType_t limit = pdMS_TO_TICKS(timeout_ms);
+TickType_t waited = 0;
+
+while(!s_connected) {
+    if (waited >= limit) {
+    return ESP_ERR_TIMEOUT;
+    }
+    vTaskDelay(step);
+    waited += step;
+}
+return ESP_OK;
+}
+
+void mqtt_stop(void)
+{
+    if (s_client) {
+        esp_mqtt_client_stop(s_client);
+    }
 }
