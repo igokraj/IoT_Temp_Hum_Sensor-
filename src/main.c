@@ -12,7 +12,7 @@
 #include "esp_sleep.h"
 #include "esp_wifi.h"
 
-#define WAKEUP_TIME 60 * 1000000 // timer for wake up
+#define WAKEUP_TIME (60ULL * 1000000)
 
 static const char *TAG = "app";
 
@@ -52,12 +52,11 @@ void app_main(void) {
     }
         ota_check_and_update();
     
-
-        esp_wifi_disconnect();
-        esp_wifi_stop();        // clean shutdown so the AP releases us
+        mqtt_stop();                 // 1. stop MQTT 
+        wifi_stop();                 // 2. then WiFi
 
         esp_sleep_enable_timer_wakeup(WAKEUP_TIME);
-        ESP_LOGI(TAG, "Deep sleep for 60 s");
+        ESP_LOGI(TAG, "Deep sleep for %d s", WAKEUP_TIME / 1000000);
         esp_deep_sleep_start();
 
 }
