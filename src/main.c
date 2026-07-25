@@ -43,13 +43,15 @@ void app_main(void) {
 
     
     
-    if (mqtt_wait_for_connection(5000) == ESP_OK) {
-        float t, h;
-        if (sensor_read(&t, &h) == ESP_OK) {
-            ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
-            (mqtt_publish_reading(t, h));
-        }
+    float t, h;
+    bool sensor_ok = (sensor_read(&t, &h) == ESP_OK);
+
+    if (mqtt_wait_for_connection(5000) == ESP_OK && sensor_ok) {
+    ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
+    mqtt_publish_reading(t, h);
     }
+
+    ota_confirm_or_rollback(sensor_ok);
         
         ota_result_t ota_result = ota_check_and_update();
 
