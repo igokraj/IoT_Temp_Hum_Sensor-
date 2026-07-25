@@ -2,7 +2,12 @@
 
 #include "esp_err.h"
 
-// Check the OTA server for a newer firmware image. If a newer version is
-// found, download + install it and reboot. Returns ESP_OK (does nothing)
-// when the server is unreachable or the running version is already latest.
-esp_err_t ota_check_and_update(void);
+typedef enum {
+OTA_RESULT_NO_UPDATE, // found no update avaliable
+OTA_RESULT_UPDATE_READY, // found update avaliable
+OTA_RESULT_ERROR, // there is an error 
+} ota_result_t;
+
+// Check the OTA server for a new update
+ota_result_t ota_check_and_update(void);
+
