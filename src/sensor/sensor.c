@@ -25,6 +25,10 @@ static const char *TAG = "sensor";
 #define SOFT_RESET             0xFE
 #define SOFT_RESET_TIME       15         // 15 ms (datasheet)
 
+/* After deep sleep, GPIOs come back from isolation and the I2C pull-ups need
+a moment to charge the bus back up to idle-high before the first transaction */
+#define I2C_BUS_SETTLE_MS      5
+
 // Datasheet max conversion time: temp 50 ms, humidity 16 ms. Use 50 ms for both.
 #define HTU21D_CONV_DELAY_MS   50
 
@@ -86,11 +90,20 @@ esp_err_t sensor_init(void)
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(s_bus, &dev_config, &s_dev), TAG, "add device failed");
 
+    vTaskDelay(pdMS_TO_TICKS(I2C_BUS_SETTLE_MS)); // Wait for I2C pins / pull-ups to be settled
+
     // Soft reset: restore the user register to defaults and clear any stale state.
     // Doubles as a presence check — a missing sensor NACKs here and init fails early.
+    // One retry: right after a deep-sleep wake the bus can occasionally NACK the
+    // very first transaction before the pull-ups have fully settled.
     uint8_t cmd = SOFT_RESET;
-    ESP_RETURN_ON_ERROR(i2c_master_transmit(s_dev, &cmd, 1, I2C_MASTER_TIMEOUT_MS),
-                        TAG, "soft reset failed");
+    esp_err_t err = i2c_master_transmit(s_dev, &cmd, 1, I2C_MASTER_TIMEOUT_MS);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "soft reset failed once (%s), retrying", esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(I2C_BUS_SETTLE_MS)); // Wait for I2C pins / pull-ups to be settled
+        err = i2c_master_transmit(s_dev, &cmd, 1, I2C_MASTER_TIMEOUT_MS);
+    }
+    ESP_RETURN_ON_ERROR(err, TAG, "soft reset failed");
     vTaskDelay(pdMS_TO_TICKS(SOFT_RESET_TIME));
 
     ESP_LOGI(TAG, "HTU21D ready (SDA=%d, SCL=%d)", I2C_MASTER_SDA_IO, I2C_MASTER_SCL_IO);
