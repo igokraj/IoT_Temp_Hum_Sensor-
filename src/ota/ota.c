@@ -115,7 +115,7 @@ ota_result_t ota_check_and_update(void)
     return OTA_RESULT_UPDATE_READY;     
 }
 
-void ota_confirm_or_rollback(bool diagnostic_is_ok)
+ota_diagnostic_result_t ota_confirm_or_rollback(bool diagnostic_is_ok)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t ota_state;
@@ -125,13 +125,17 @@ void ota_confirm_or_rollback(bool diagnostic_is_ok)
                 ESP_LOGI(TAG, "Diagnostics completed successfully! Continuing execution ...");
                 esp_ota_mark_app_valid_cancel_rollback();
             } else {
-                ESP_LOGE(TAG, "Diagnostics failed! Start rollback to the previous version ...");
-                blacklist_version(esp_app_get_description()->version);   
-                // remember this exact build
-                esp_ota_mark_app_invalid_rollback_and_reboot();          
-                // never returns
+                ESP_LOGE(TAG, "Diagnostics failed! Will roll back to the previous version ...");
+                blacklist_version(esp_app_get_description()->version);
+                return OTA_DIAGNOSTIC_FAILED;   // don't reboot yet — let caller clean up first
             }
         }
     }
+    return OTA_DIAGNOSTIC_OK;
+}
+
+void ota_rollback_and_reboot(void)
+{
+    esp_ota_mark_app_invalid_rollback_and_reboot();   // never returns
 }
 
