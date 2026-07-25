@@ -43,24 +43,28 @@ void app_main(void) {
 
     
     
-    if (mqtt_wait_for_connection(5000) == ESP_OK) {
-        float t, h;
-        if (sensor_read(&t, &h) == ESP_OK) {
-            ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
-            (mqtt_publish_reading(t, h));
-        }
+  float t, h;
+    bool sensor_ok = (sensor_read(&t, &h) == ESP_OK);
+
+    if (mqtt_wait_for_connection(5000) == ESP_OK && sensor_ok) {
+        ESP_LOGI(TAG, "Temperature is: %.2f C, Humidity is: %.2f %%", t, h);
+        mqtt_publish_reading(t, h);
     }
-        
-        ota_result_t ota_result = ota_check_and_update();
 
-        mqtt_stop();                 // 1. stop MQTT 
-        wifi_stop();                 // 2. then WiFi
+    ota_diagnostic_result_t diag = ota_confirm_or_rollback(sensor_ok);
+    ota_result_t ota_result = ota_check_and_update();
 
-        if (ota_result == OTA_RESULT_UPDATE_READY) {
-            esp_restart();           
-        }
+    mqtt_stop();
+    wifi_stop();
 
-        esp_sleep_enable_timer_wakeup(WAKEUP_TIME);
+    if (diag == OTA_DIAGNOSTIC_FAILED) {
+        ota_rollback_and_reboot();
+    }
+    if (ota_result == OTA_RESULT_UPDATE_READY) {
+        esp_restart();
+    }
+
+    esp_sleep_enable_timer_wakeup(WAKEUP_TIME);
         ESP_LOGI(TAG, "Deep sleep for %llu s", WAKEUP_TIME / 1000000);
         esp_deep_sleep_start();
 
