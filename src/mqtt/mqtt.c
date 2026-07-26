@@ -48,6 +48,8 @@ void mqtt_start(void)
 {
     const esp_mqtt_client_config_t cfg = {
         .broker.address.uri = MQTT_URI,
+        .credentials.username = MQTT_USER,
+        .credentials.authentication.password = MQTT_PASS,
     };
 
     s_client = esp_mqtt_client_init(&cfg);
