@@ -1,10 +1,18 @@
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
-CONFIG_OTA_ALLOW_HTTP=y
+
+# NOTE: CONFIG_OTA_ALLOW_HTTP is deliberately NOT set. OTA now runs over
+# https:// with the embedded CA, and leaving the escape hatch open would let a
+# plain-HTTP URL silently bypass it.
 
 # Version name for OTA purpose
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="1.0.7"
+CONFIG_APP_PROJECT_VER="1.2.2"
 
 # OTA Rollback
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# SNTP: one LAN server; the default 5 s randomised startup delay only makes
+# sense against public NTP pools, so cut it right down.
+CONFIG_LWIP_SNTP_MAX_SERVERS=1
+CONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=200

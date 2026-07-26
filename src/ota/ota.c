@@ -14,11 +14,13 @@
 static const char *TAG = "ota";
 
 
-#define OTA_FIRMWARE_URL "http://192.168.1.101:8000/firmware.bin"
+#define OTA_FIRMWARE_URL "https://192.168.1.222:8000/firmware.bin"
 
 
 #define NVS_NAMESPACE    "ota"
 #define NVS_KEY_BAD_VER  "bad_ver"
+
+extern const uint8_t ca_crt_start[] asm("_binary_ca_crt_start");
 
 // Read the last version that failed diagnostics (empty string if none recorded).
 static void get_blacklisted_version(char *out, size_t out_size)
@@ -49,6 +51,7 @@ ota_result_t ota_check_and_update(void)
 {
     esp_http_client_config_t http_config = {
         .url = OTA_FIRMWARE_URL,
+        .cert_pem = (const char * )ca_crt_start,
     };
     esp_https_ota_config_t ota_config = {
         .http_config = &http_config,

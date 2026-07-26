@@ -16,6 +16,10 @@
 
 static const char *TAG = "mqtt";
 
+// CA certificate embedded via board_build.embed_txtfiles (platformio.ini).
+// EMBED_TXTFILES NUL-terminates it, so no explicit length is needed.
+extern const uint8_t ca_crt_start[] asm("_binary_ca_crt_start");
+
 static esp_mqtt_client_handle_t s_client = NULL;
 static volatile bool s_connected = false;   // written by MQTT task, read by app_main
 
@@ -48,6 +52,9 @@ void mqtt_start(void)
 {
     const esp_mqtt_client_config_t cfg = {
         .broker.address.uri = MQTT_URI,
+        .broker.verification.certificate = (const char *)ca_crt_start,
+        .credentials.username = MQTT_USER,
+        .credentials.authentication.password = MQTT_PASS,
     };
 
     s_client = esp_mqtt_client_init(&cfg);

@@ -64,7 +64,13 @@ config_secret.*
 *.p12
 *.pfx
 *.jks
+
+# Local PKI working directory — holds ca.key, never commit it.
+certs/*
 !certs/*_ca.pem.example
+
+# Exception: public CA cert embedded into firmware; needed for the build.
+!src/certs/ca.crt
 secure_boot_signing_key.pem
 flash_encryption_key.bin
 *_signing_key.pem
