@@ -14,7 +14,7 @@
 static const char *TAG = "ota";
 
 
-#define OTA_FIRMWARE_URL "http://192.168.1.100:8000/firmware.bin"
+#define OTA_FIRMWARE_URL "http://192.168.1.222:8000/firmware.bin"
 
 
 #define NVS_NAMESPACE    "ota"
