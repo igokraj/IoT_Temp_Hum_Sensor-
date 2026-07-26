@@ -65,15 +65,11 @@ config_secret.*
 *.pfx
 *.jks
 
-# Local PKI working directory (CA + broker certs/keys/CSRs — generated
-# locally via openssl, never committed; regenerate with the steps in
-# CLAUDE.md instead of tracking the output).
+# Local PKI working directory — holds ca.key, never commit it.
 certs/*
 !certs/*_ca.pem.example
 
-# Exception: the CA cert embedded into firmware via EMBED_TXTFILES.
-# This is the PUBLIC half of the CA (no private key) — tracking it is
-# required so the project actually builds on a fresh clone.
+# Exception: public CA cert embedded into firmware; needed for the build.
 !src/certs/ca.crt
 secure_boot_signing_key.pem
 flash_encryption_key.bin
