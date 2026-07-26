@@ -103,6 +103,12 @@ void wifi_init_sta(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    // Default modem-sleep power save drops unicast UDP replies (SNTP) that
+    // arrive while the radio is asleep between beacons — TCP traffic (MQTT,
+    // OTA) survives this via retransmission, UDP does not. Disable it: the
+    // radio is only on for a few seconds per wake anyway.
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+
     ESP_LOGI(TAG, "wifi_init_sta finished.");
 
     /* Block here until the first successful connection. The reconnect timer keeps

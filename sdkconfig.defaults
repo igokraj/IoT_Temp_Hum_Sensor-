@@ -4,7 +4,11 @@ CONFIG_OTA_ALLOW_HTTP=y
 
 # Version name for OTA purpose
 CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
-CONFIG_APP_PROJECT_VER="1.1.0"
+CONFIG_APP_PROJECT_VER="1.1.4"
 
 # OTA Rollback
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# SNTP: allow a fallback list (raw IP first, so a DNS failure can't block
+# time sync — TLS certificate validation needs a correct clock).
+CONFIG_LWIP_SNTP_MAX_SERVERS=3

@@ -9,6 +9,7 @@
 #include "sensor/sensor.h"
 #include "mqtt/mqtt.h"
 #include "ota/ota.h"
+#include "sntp/sntp.h"
 #include "esp_sleep.h"
 #include "esp_wifi.h"
 
@@ -38,6 +39,7 @@ void app_main(void) {
 
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
+    sntp_sync_time(20000);
     mqtt_start();
     sensor_init();
 
