@@ -103,6 +103,10 @@ void wifi_init_sta(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    // Modem sleep can drop unicast UDP replies (SNTP); TCP survives via
+    // retransmission, UDP does not. The radio is only on briefly per wake.
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+
     ESP_LOGI(TAG, "wifi_init_sta finished.");
 
     /* Block here until the first successful connection. The reconnect timer keeps

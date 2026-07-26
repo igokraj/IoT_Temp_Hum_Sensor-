@@ -9,6 +9,7 @@
 #include "sensor/sensor.h"
 #include "mqtt/mqtt.h"
 #include "ota/ota.h"
+#include "time_sync/time_sync.h"
 #include "esp_sleep.h"
 #include "esp_wifi.h"
 
@@ -38,12 +39,12 @@ void app_main(void) {
 
     ESP_LOGI(TAG, "ESP_WIFI_MODE_STA");
     wifi_init_sta();
+    time_sync_ensure(10000);
     mqtt_start();
     sensor_init();
-
     
     
-  float t, h;
+    float t, h;
     bool sensor_ok = (sensor_read(&t, &h) == ESP_OK);
 
     if (mqtt_wait_for_connection(5000) == ESP_OK && sensor_ok) {
