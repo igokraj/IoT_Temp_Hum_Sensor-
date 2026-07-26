@@ -39,15 +39,15 @@ switching the MQTT client itself to `mqtts://` and the OTA fetch to `https://`.
   ```
   CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
   CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
-  CONFIG_OTA_ALLOW_HTTP=y
   CONFIG_APP_PROJECT_VER_FROM_CONFIG=y
   CONFIG_APP_PROJECT_VER="1.0.0"
   CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
   CONFIG_LWIP_SNTP_MAX_SERVERS=1
   CONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=200
   ```
-  Flash lines fix the 2 MB→16 MB mismatch (required for OTA). `OTA_ALLOW_HTTP` lets
-  `esp_https_ota` use plain `http://` (no TLS yet). `APP_PROJECT_VER*` sets the firmware
+  Flash lines fix the 2 MB→16 MB mismatch (required for OTA). **`CONFIG_OTA_ALLOW_HTTP` is
+  deliberately absent** — it used to permit plain `http://`; now that OTA runs over TLS,
+  leaving it would let a plain-HTTP URL silently bypass encryption. `APP_PROJECT_VER*` sets the firmware
   version string the OTA version-check compares — **bump it for every new OTA image**.
   `BOOTLOADER_APP_ROLLBACK_ENABLE` turns on the bootloader-level rollback state machine
   (see "OTA rollback safety" below) — **this is a bootloader option**, so enabling/changing
@@ -57,8 +57,9 @@ switching the MQTT client itself to `mqtts://` and the OTA fetch to `https://`.
   spread load across public NTP pools) is pure dead time against our own PC — see
   "Time sync (SNTP)" below.
 
-- **`platformio.ini`** carries `board_build.embed_txtfiles = src/certs/ca.crt`, which bakes
-  the CA certificate into the binary (see "TLS / local PKI" below).
+- **`platformio.ini`** carries `board_build.embed_txtfiles = src/certs/ca.crt`, which pairs
+  with `EMBED_TXTFILES certs/ca.crt` in `src/CMakeLists.txt` to bake the CA certificate into
+  the binary — **both are required**, see the build gotcha below.
 
 Commands (PowerShell — note `;` not `&&`, and `Remove-Item -Recurse -Force` not `rm -rf`):
 ```
@@ -84,15 +85,29 @@ Build gotchas learned the hard way:
   ~90 s clean). Note `CONFIG_APP_PROJECT_VER` matters **only for OTA** — a USB flash
   overwrites the partition regardless of version, so there is no need to bump it (and
   therefore no need to clean-rebuild) while iterating over USB.
-- **`EMBED_TXTFILES` inside `idf_component_register()` is broken under PlatformIO on
-  Windows** — it doubles the build-directory path and fails with
-  ``Source `.pio\build\<env>\ca.crt.S' not found``. Use PlatformIO's own
-  `board_build.embed_txtfiles` in `platformio.ini` instead; it wires the same ESP-IDF
-  mechanism up correctly. The embedded bytes are reachable from C as
-  `_binary_ca_crt_start[]` / `_binary_ca_crt_end[]` (the generated
-  `.pio/build/<env>/ca.crt.S` also defines `ca_crt` and `ca_crt_length`). **Don't panic if
-  `nm firmware.elf` shows none of them** — until some code references the symbol the linker
-  garbage-collects the whole section. It appears once `mqtt.c` actually uses it.
+- **Embedding a file needs BOTH declarations — neither works alone.** Under PlatformIO +
+  ESP-IDF the two halves of the job live in different build systems:
+  ```ini
+  # platformio.ini — generates .pio/build/<env>/ca.crt.S
+  board_build.embed_txtfiles = src/certs/ca.crt
+  ```
+  ```cmake
+  # src/CMakeLists.txt — compiles and links that .S
+  idf_component_register(... EMBED_TXTFILES certs/ca.crt)
+  ```
+  With only the CMake half: ``Source `.pio\build\<env>\ca.crt.S' not found`` (PlatformIO's
+  SCons layer doubles the build-dir path and nothing ever creates the file). With only the
+  ini half: it silently builds but you get `undefined reference to _binary_ca_crt_start` the
+  moment any code touches it — `_embed_files.py` only calls `FileToAsm()` for the `espidf`
+  framework, generating the assembly without ever compiling it. The doubled path stays
+  visible in the log (`Compiling .pio\build\<env>\.pio\build\<env>\ca.crt.S.o`) and is
+  harmless once the file exists.
+- The embedded bytes are reachable from C as `_binary_ca_crt_start` / `_binary_ca_crt_end`
+  (the generated `.S` also defines `ca_crt` and `ca_crt_length`). Declare with
+  `extern const uint8_t ca_crt_start[] asm("_binary_ca_crt_start");`. `FILE_TYPE=TEXT`
+  appends a NUL byte, so it can be passed straight to APIs expecting a C string and
+  `certificate_len` may stay 0. **Verify with `nm firmware.elf | grep ca_crt`** — the
+  `_end - _start` gap should be the file size + 1.
 - **Editor red squiggles ≠ compiler errors** — `pio run` is the oracle. But a missing-header
   squiggle *can* be real (see esp-mqtt below).
 - **`sdkconfig.defaults` reflects only the *next build*, not what is actually on the chip.**
@@ -183,9 +198,13 @@ about sensors/WiFi/MQTT — `main.c` decides what "healthy" means and passes the
   (polls `volatile bool s_connected` every 100 ms up to timeout — **needed because deep sleep
   gives only one publish attempt**; the async connect would otherwise be skipped),
   `mqtt_stop()` (`esp_mqtt_client_stop`). Handler drives the MQTT status LED. **Publish-only,
-  no subscription.**
+  no subscription.** Runs over TLS: the `mqtts://` scheme in `MQTT_URI` selects the encrypted
+  transport, and `.broker.verification.certificate` points at the embedded CA. Username and
+  password still travel inside that tunnel — TLS proves *who the broker is*, the password
+  proves *who the client is*; the two are independent layers.
 - `src/ota/` — two independent responsibilities, both hardcoded to
-  `OTA_FIRMWARE_URL` (`http://<PC-ip>:8000/firmware.bin`), plain HTTP:
+  `OTA_FIRMWARE_URL` (`https://<PC-ip>:8000/firmware.bin`), verified against the embedded CA
+  via `.cert_pem`:
   - `ota_check_and_update()` — the **advanced** `esp_https_ota` flow with a version gate
     *and* a persistent per-version blacklist (see "OTA rollback safety" below).
     `esp_https_ota_begin` (fetch header only) → `esp_https_ota_get_img_desc` → **blacklist
@@ -217,7 +236,7 @@ about sensors/WiFi/MQTT — `main.c` decides what "healthy" means and passes the
   UART0 43/44, onboard RGB 38(/48). GPIO3 rejected for MQTT LED (strapping); GPIO16/17/18 are
   known-safe free pins (17/18 doubled as deliberately-*wrong* I2C pins for rollback testing —
   **make sure these are back to 6/7 before any real flash**, see gotchas).
-- `src/secrets.h` — `WIFI_SSID`, `WIFI_PASS`, `MQTT_URI` (`"mqtt://<PC-ip>:1883"`),
+- `src/secrets.h` — `WIFI_SSID`, `WIFI_PASS`, `MQTT_URI` (`"mqtts://<PC-ip>:8883"`),
   `MQTT_USER`, `MQTT_PASS`, `NTP_SERVER` (bare IP, no scheme).
   **git-ignored**; `secrets.h.example` is the tracked template. (The OTA URL is hardcoded in
   ota.c, not in secrets.h.)
@@ -278,17 +297,26 @@ reverting → subsequent wakes correctly skip re-downloading the blacklisted ver
    USB (`pio run -t upload`). Device now runs that version.
 2. Bump `CONFIG_APP_PROJECT_VER` (e.g. `"1.0.0"`→`"1.1.0"`), clean-rebuild (**not** USB-flash).
    `firmware.bin` is now the newer image.
-3. Serve it: `python -m http.server 8000 --directory "<abs>\.pio\build\esp32-s3-devkitc-1"`.
-   (`--directory` with an absolute path — a second `cd` into the build dir doubles the path →
-   404. "Serving HTTP on ::" = ready, not hung. `::ffff:192.168.x.x` = IPv4 via dual-stack.)
+3. Serve it: `python tools\serve_ota.py` — an HTTPS wrapper around `http.server`, reusing the
+   broker's `server.crt`/`server.key` (same host, and its SAN already carries the IP). Paths
+   are derived from the script's own location, so the working directory is irrelevant and the
+   old `--directory` double-path 404 trap is gone. It blocks; Ctrl+C to stop.
 4. Reset (or wait for the wakeup). On wakeup the device compares versions:
    `running=X available=Y` → newer ⇒ `New version, downloading...` → `esp_restart`.
 5. **No reboot loop** — the version check makes it self-limiting: once updated,
    `running==available` ⇒ `Already up to date — skipping`. **You can leave the server running.**
 
-Serving repeated `GET /firmware.bin 200` in the server log does **not** prove a full download —
-`esp_https_ota_begin` issues a GET just to read the header, so a version-check-then-abort also
-logs a 200. The **serial log** is authoritative (`Already up to date` vs `downloading`).
+Reading the logs:
+- `esp_https_ota: Starting OTA... Writing to <ota_N> partition` appears **even on skipped
+  updates** — it comes from `esp_https_ota_begin` preparing the write before our version gate
+  gets a chance to abort. It does not mean anything was overwritten.
+- Repeated `GET /firmware.bin 200` in the server log does **not** prove a full download either;
+  `esp_https_ota_begin` issues a GET just to read the header. The **serial log** is
+  authoritative (`Already up to date` vs `downloading`).
+- The requesting IP in the server log is worth a glance: `192.168.1.101` (the ESP32) proves
+  the request came over the network, `192.168.1.222` would mean it came from the PC itself
+  via loopback and proves nothing about reachability.
+- Measured over HTTPS: ~956 KB in ~11.6 s (≈82 KB/s), then reboot into the new slot.
 
 ## Time sync (SNTP)
 
@@ -378,9 +406,11 @@ substitution `<(echo …)` does not work** with the native `openssl.exe` (it can
 Verify: `openssl x509 -in server.crt -noout -subject -issuer -dates -ext subjectAltName`
 should show `issuer=CN=ESP32-Home-CA` (not self-signed) and the right SAN IP.
 
-`mosquitto.conf` gained a TLS listener alongside the plain one (kept for now so a TLS
-mistake cannot lock us out; **drop 1883 once the ESP32 is on `mqtts://`**, otherwise
-encryption is trivially bypassable):
+`mosquitto.conf` now carries **one listener, `8883`, and nothing else**. The plain `1883`
+listener was kept only while TLS was being brought up (so a mistake could not lock us out),
+and the `9001` websockets listener was plaintext `ws://` — both were removed once the ESP32
+moved to `mqtts://`, since any open plaintext port makes the encryption trivially
+bypassable.
 
 ```
 listener 8883 0.0.0.0
@@ -413,17 +443,30 @@ Verified from the PC (this is the test to repeat after any cert change):
   `& "C:\Program Files\Mosquitto\mosquitto_passwd.exe" -c "C:\Program Files\Mosquitto\passwd" esp32`.
   Note MQTT auth is **plaintext on the wire unless TLS is on** — the password stops strangers
   connecting, it does not hide the traffic. That is what the TLS work is for.
-- Config `mosquitto.conf`: listeners `1883` (plain), `8883` (TLS, see above), `9001`
-  (websockets). Editing needs an elevated editor (the service locks the file); restart with
-  `net stop mosquitto` / `net start mosquitto`.
+- Config `mosquitto.conf`: a single listener `8883` (TLS, see above). The plain `1883` and
+  websockets `9001` listeners were both removed once the device moved to `mqtts://`. Editing
+  needs an elevated editor (the service locks the file); restart with `net stop mosquitto` /
+  `net start mosquitto`.
 - **When the service refuses to start, run the broker in the foreground to see why** — the
   Windows service log says nothing useful:
   `& "C:\Program Files\Mosquitto\mosquitto.exe" -c "C:\Program Files\Mosquitto\mosquitto.conf" -v`
   (stop the service first, or it fails on the already-bound port). This is how we found
   `Unable to open pwfile` — `mosquitto_passwd` had created `passwd` with an ACL that
   `LocalSystem` could not read. Fix: `icacls "C:\Program Files\Mosquitto\passwd" /reset`.
-- Windows Firewall inbound: "Mosquitto MQTT" (1883), "Mosquitto MQTT WebSockets" (9001),
-  "NTP Server (UDP 123)", and port **8000** for the OTA HTTP server.
+- Windows Firewall inbound rules: "Mosquitto MQTT TLS" (TCP 8883), "OTA HTTPS Server"
+  (TCP 8000), "NTP Server (UDP 123)".
+  **Opening a new listener in `mosquitto.conf` does not open the port** — 8883 and 8000 both
+  had to be added by hand, and until then the ESP32 failed with a bare
+  `esp-tls: select() timeout` (a TCP-level failure, *not* a certificate problem — a cert
+  error would name `mbedtls`/`X509`). An earlier note here claimed a rule for 8000 existed;
+  it did not. Most likely a Windows "allow python.exe?" prompt once created a
+  **program-scoped** rule, which stops matching when the interpreter path changes.
+  ```powershell
+  New-NetFirewallRule -DisplayName "Mosquitto MQTT TLS" -Direction Inbound -Protocol TCP -LocalPort 8883 -Action Allow
+  New-NetFirewallRule -DisplayName "OTA HTTPS Server"   -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow
+  ```
+  Fast check (`Get-NetFirewallRule` piped through `Get-NetFirewallPortFilter` takes minutes):
+  `netsh advfirewall firewall show rule name=all dir=in | Select-String "^LocalPort:\s+8883"`.
 - **Windows as an NTP server** (for `time_sync_ensure`) — off by default and, on a
   non-domain PC, refuses to serve even once enabled, because `AnnounceFlags` defaults to
   "automatic", which a workgroup machine resolves as *"I am not authoritative"*. Force it
@@ -437,12 +480,25 @@ Verified from the PC (this is the test to repeat after any cert change):
   Check with `w32tm /query /status` (expect `Stratum: 1`, `Leap Indicator: 0`). Side effect of
   `AnnounceFlags 5`: the PC stops syncing from the internet and reports `Source: Local CMOS
   Clock` — fine here, since we only need the date roughly right.
-- **`w32tm /stripchart /computer:<own-IP>` does not prove reachability from the LAN** —
-  traffic to your own address takes the loopback path and skips inbound firewall rules.
-- Verification: `mosquitto_sub -h <ip> -t "esp32/#" -v`; **MQTT Explorer** (desktop GUI, TCP
-  1883) is the go-to viewer. IoT MQTT Panel (phone) free tier is publish-only. Browser MQTT
-  clients (HiveMQ) over `https://` are blocked by **mixed content** (→ `ws://`); use a desktop
-  app or a `file://` page.
+- **No test run *from the PC against the PC* proves reachability from the LAN.** Traffic to
+  your own address takes the loopback path and skips inbound firewall rules entirely. This
+  applies to `w32tm /stripchart /computer:<own-IP>`, to `mosquitto_sub -h <own-IP>`, and to
+  `curl https://<own-IP>:8000/...` — all three passed here while the ESP32 could not connect
+  at all. Only the device's own serial log settles it.
+- **`curl` on Windows uses Schannel, which fails our private CA** with
+  `schannel: the revocation status is unknown` — it insists on a CRL/OCSP check that a
+  home-made CA has no infrastructure for. Add `--ssl-no-revoke`. This is a limitation of the
+  test tool, not of the certificate: mbedTLS on the ESP32 does not check revocation.
+- Verification: `mosquitto_sub -h <ip> -p 8883 --cafile <ca.crt> -u esp32 -P <pass>
+  -t "esp32/#" -v`. **MQTT Explorer** is the go-to viewer; it needs *Encryption (tls)* on,
+  port 8883, username/password, and `ca.crt` loaded under **Advanced → Server Certificate
+  (CA)** — that slot wants the *CA*, not `server.crt`, and the other two slots (client
+  certificate/key) stay empty because we do not use mutual TLS. Connecting with TLS off
+  against 8883 fails as `read ECONNRESET`: the broker gets a plain MQTT packet where it
+  expects a TLS ClientHello and drops the connection. Browser MQTT clients are no longer an
+  option at all now that the websockets listener is gone.
+- `$SYS/#` is the broker's own statistics tree (uptime, connected clients, message counters).
+  Handy for a quick health check, and note a plain `#` subscription does **not** include it.
 
 ## Key technical decisions (already discussed with the user)
 
@@ -484,24 +540,25 @@ Verified from the PC (this is the test to repeat after any cert change):
 - **WiFi, HTU21D, MQTT, deep sleep, version-checked OTA, OTA rollback safety + NVS
   blacklist: all done, merged into `master`.** Verified end-to-end on hardware across many
   test cycles, including deliberately-broken-firmware rollback tests.
-- **Branch `TLS` (current work).** Done and hardware-verified: broker password auth; static
-  PC IP `192.168.1.222`; own CA + broker certificate; Mosquitto TLS listener on 8883 (proven
-  with `mosquitto_sub --cafile` from the PC); CA cert embedded in the firmware; SNTP time
-  sync working (`Time synced` on cold boot, `Clock already set, skipping sync` on every
-  deep-sleep wake).
-- **Not done yet on `TLS`:** the ESP32 still talks **plain** `mqtt://1883` and plain
-  `http://` OTA. The embedded CA is compiled in but not yet *used* by any code. Next step is
-  Krok 8 — point `mqtt.c` at `mqtts://` with `.broker.verification.certificate` fed from
-  `_binary_ca_crt_start`, then the same for the OTA fetch.
-- Uncommitted on `TLS` at last check: the `time_sync` module rename and CLAUDE.md.
+- **Branch `TLS` — the TLS work is complete and hardware-verified end to end.** Broker
+  password auth; static PC IP `192.168.1.222`; own CA + broker certificate; Mosquitto TLS
+  listener on 8883; CA cert embedded in the firmware and used by both clients; SNTP time sync
+  (`Time synced` on cold boot, `Clock already set, skipping sync` on every wake);
+  **MQTT over `mqtts://8883`** (handshake ≈580 ms, well inside the 5 s
+  `mqtt_wait_for_connection` budget); **OTA over `https://8000`**, including a real
+  version-gated download (1.2.0 → 1.2.1, ~956 KB in ~11.6 s) and reboot into the new slot.
+- **The rollback safety net finally ran for real.** The OTA-delivered image booted in
+  `PENDING_VERIFY` and logged `Diagnostics completed successfully! Continuing execution ...`,
+  then correctly stopped logging it on later wakes (image marked valid). This had never
+  triggered before, because every previous image had been USB-flashed — exactly as the
+  "Non-obvious mechanic" note in the rollback section predicts.
+- Steady-state cycle: ~3.8 s from boot to deep sleep.
 - No git remote configured yet (nothing pushed).
 
 ## Next steps
 
-1. **Finish TLS** (branch `TLS`, in progress — see Status): switch `mqtt.c` to `mqtts://`
-   port 8883 using the embedded CA, then the OTA fetch to `https://`. Afterwards drop the
-   plain `1883` listener from `mosquitto.conf` and `CONFIG_OTA_ALLOW_HTTP`, otherwise the
-   encryption is trivially bypassable. Update MQTT Explorer's saved connection too.
+1. ~~TLS hardening~~ — **done**, see Status. The broker now exposes only `8883`; MQTT
+   Explorer is reconfigured for TLS with `ca.crt` and verified working.
 2. ~~Fix the broker IP drift~~ — **done**: the PC now has a static `192.168.1.222`.
 3. **Battery voltage monitoring** — discussed, deliberately deferred pending a hardware
    decision: ESP32-S3 needs 3.0–3.6 V, so a single 1.5 V cell needs either several cells in
