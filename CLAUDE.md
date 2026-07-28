@@ -9,10 +9,10 @@ MQTT to a local Mosquitto broker, with **deep-sleep** duty-cycling and **version
 rollback-protected OTA** over plain HTTP. Built incrementally as a learning project
 (battery-sensor pattern).
 
-**TLS hardening is in progress on branch `TLS`.** Done so far: broker password auth, a
-static IP for the dev PC, a local CA + broker certificate, a Mosquitto TLS listener on
-8883, the CA cert embedded into the firmware, and working SNTP time sync. Still to do:
-switching the MQTT client itself to `mqtts://` and the OTA fetch to `https://`.
+**TLS is done and merged into `master`.** Broker password auth, a static IP for the dev PC,
+a local CA + broker certificate, a Mosquitto TLS listener on 8883 (the only one left),
+the CA cert embedded into the firmware, SNTP time sync, MQTT over `mqtts://` and OTA over
+`https://` — all verified on hardware.
 
 ## Working agreements (important)
 
@@ -29,9 +29,20 @@ switching the MQTT client itself to `mqtts://` and the OTA fetch to `https://`.
 ## Toolchain & build
 
 - PlatformIO + **ESP-IDF 6.0** framework (not Arduino). Platform `espressif32 7.x`.
-- Board: **ESP32-S3-DevKitC-1 N16R8** = 16 MB flash + 8 MB **OPI** PSRAM. (The build header
-  prints `8MB Flash` — that is just PlatformIO's board-manifest default for the generic
-  N8 variant, *not* a reading of the chip. Ignore it; the authoritative size is in sdkconfig.)
+- Board: **ESP32-S3-DevKitC-1 N16R8** = 16 MB flash + 8 MB **OPI** PSRAM (N16 = flash,
+  R8 = PSRAM). The build header prints `8MB Flash ... No PSRAM` — that is PlatformIO's
+  board-manifest default for the generic N8 variant, *not* a reading of the chip. Ignore it;
+  the authoritative values are in the generated sdkconfig.
+- **Two lines in `platformio.ini` currently have no effect**, which is harmless but worth
+  knowing before trusting them:
+  - `board_build.flash_mode` — the build ends up with `CONFIG_ESPTOOLPY_FLASHMODE="dio"`
+    regardless (boot log: `SPI Mode : DIO`). DIO uses two data lines instead of four, so
+    flash reads are slower; the file now says `dio` to match reality.
+  - `board_build.psram_type = opi` only declares *which kind* of PSRAM the module carries —
+    it does not enable it. `sdkconfig` has `# CONFIG_SPIRAM is not set`, so the 8 MB is
+    unused and the program lives entirely in the ~320 KB of internal SRAM (11.7% used).
+    Deliberate: PSRAM costs power to refresh, and it cannot hold DMA buffers or ISR code.
+    Enabling it would need `CONFIG_SPIRAM=y`.
 - Partitions (`partitions.csv`): dual OTA (`ota_0`/`ota_1`, 2 MB each), `nvs`, `otadata`,
   `phy_init`, `spiffs` 1 MB.
 - **`sdkconfig.defaults`** (tracked; the generated `sdkconfig.<env>` is git-ignored — edit
@@ -162,7 +173,10 @@ led_init → NVS init → wifi_init_sta() [blocks until connected]
   → if ota_result == READY:   esp_restart()               [never returns]
   → esp_sleep_enable_timer_wakeup(WAKEUP_TIME) → esp_deep_sleep_start()   [never returns]
 ```
-`WAKEUP_TIME` = `(15ULL * 1000000)` µs (µs, not RTOS ticks — no `pdMS_TO_TICKS`).
+`WAKEUP_TIME` = `(180 * 1000000)` µs (µs, not RTOS ticks — no `pdMS_TO_TICKS`; deep sleep
+is independent of FreeRTOS). **The `ULL` suffix was dropped and should come back**: both
+literals are `int`, so the `%llu` in the log line below it is fed a 32-bit value, and any
+interval above ~35 min would overflow. `180ULL * 1000000` fixes both.
 
 **Golden rule learned twice the hard way:** *any* function that can trigger a reset
 (`esp_restart`, `esp_ota_mark_app_invalid_rollback_and_reboot`, `esp_deep_sleep_start`)
@@ -499,6 +513,15 @@ Verified from the PC (this is the test to repeat after any cert change):
   option at all now that the websockets listener is gone.
 - `$SYS/#` is the broker's own statistics tree (uptime, connected clients, message counters).
   Handy for a quick health check, and note a plain `#` subscription does **not** include it.
+- **Phone clients (IoT MQTT Panel and similar) usually have no slot for a custom CA** — only
+  a *client certificate (PKCS12)* field, which is for mutual TLS and must stay empty here;
+  putting `ca.crt` there triggers a pointless "Export password is required". The workable
+  setting is *Allow untrusted certificates*: traffic stays encrypted, only the server's
+  identity goes unverified. Installing `ca.crt` into Android's trust store is the cleaner
+  route, but recent Android versions let apps ignore user-added CAs. Either way the phone
+  must be on the LAN and dial `192.168.1.222`, because that is what the SAN says.
+- Read-only panels need the JSON path (`$.t` / `$.h`) plus the topic `esp32/sensor`; a fresh
+  panel stays blank until the device next wakes, since we publish QoS 0 without retain.
 
 ## Key technical decisions (already discussed with the user)
 
@@ -526,21 +549,22 @@ Verified from the PC (this is the test to repeat after any cert change):
   callback.
 - QoS 0 / no retain; single JSON topic `esp32/sensor` (consumers use JsonPath `$.t` / `$.h`).
   Credentials only in `secrets.h`. MQTT/OTA started as plain HTTP (LAN learning project);
-  TLS is being layered on now — see the `TLS` branch and the PKI section above.
+  TLS was layered on afterwards — see the PKI section above.
 - **Time comes from the LAN, not the internet** — the PC is already the broker and OTA host,
   so making it the NTP server too adds no new dependency, gives a ~1 ms round trip (vs. the
   0.76 s offset seen against a public pool) and removes any reliance on internet access.
   Internet fallback servers were considered and **deliberately dropped**: with lwIP's 15 s
   per-server timeout they could never be reached inside a sane duty-cycle budget anyway.
 - **Sync the clock once, not every wake** — the RTC keeps time across deep sleep, so paying
-  for a network round trip on every 15 s cycle would be pure waste. See "Time sync (SNTP)".
+  for a network round trip on every cycle would be pure waste. See "Time sync (SNTP)".
 
-## Status (as of 2026-07-26)
+## Status (as of 2026-07-28)
 
 - **WiFi, HTU21D, MQTT, deep sleep, version-checked OTA, OTA rollback safety + NVS
   blacklist: all done, merged into `master`.** Verified end-to-end on hardware across many
   test cycles, including deliberately-broken-firmware rollback tests.
-- **Branch `TLS` — the TLS work is complete and hardware-verified end to end.** Broker
+- **TLS is done and merged into `master`** (`TLS` → `SECURITY` → `master`, commit `ff91cce`),
+  hardware-verified end to end. Broker
   password auth; static PC IP `192.168.1.222`; own CA + broker certificate; Mosquitto TLS
   listener on 8883; CA cert embedded in the firmware and used by both clients; SNTP time sync
   (`Time synced` on cold boot, `Clock already set, skipping sync` on every wake);
@@ -552,7 +576,7 @@ Verified from the PC (this is the test to repeat after any cert change):
   then correctly stopped logging it on later wakes (image marked valid). This had never
   triggered before, because every previous image had been USB-flashed — exactly as the
   "Non-obvious mechanic" note in the rollback section predicts.
-- Steady-state cycle: ~3.8 s from boot to deep sleep.
+- Steady-state cycle: ~3.8 s awake, then `WAKEUP_TIME` (currently 180 s) asleep.
 - No git remote configured yet (nothing pushed).
 
 ## Next steps
@@ -560,7 +584,9 @@ Verified from the PC (this is the test to repeat after any cert change):
 1. ~~TLS hardening~~ — **done**, see Status. The broker now exposes only `8883`; MQTT
    Explorer is reconfigured for TLS with `ca.crt` and verified working.
 2. ~~Fix the broker IP drift~~ — **done**: the PC now has a static `192.168.1.222`.
-3. **Battery voltage monitoring** — discussed, deliberately deferred pending a hardware
+3. **Restore the `ULL` suffix on `WAKEUP_TIME`** — small but real, see the Architecture
+   section. Currently the `%llu` log argument is a 32-bit `int`.
+4. **Battery voltage monitoring** — discussed, deliberately deferred pending a hardware
    decision: ESP32-S3 needs 3.0–3.6 V, so a single 1.5 V cell needs either several cells in
    series *or* a boost converter. If a boost converter is used, the ADC must sample the raw
    battery voltage **before** the converter (its regulated output stays ~3.3 V regardless of
@@ -570,11 +596,12 @@ Verified from the PC (this is the test to repeat after any cert change):
    the MQTT JSON. Recommendation: publish raw voltage, not an estimated percentage — Li-Ion's
    discharge curve is too nonlinear (flat mid-plateau) for a naive linear estimate to be
    meaningful; alkaline/NiMH is more linear but still chemistry/temperature-dependent.
-4. Optional: Home Assistant integration via MQTT Discovery (near-zero code, reuses the
-   existing single JSON topic).
-5. Optional: configurable sleep interval via MQTT (would need a subscription — currently
+5. Optional: Home Assistant integration via MQTT Discovery (near-zero code, reuses the
+   existing single JSON topic). Also the practical answer to "how do I see this on my
+   phone" — it handles a private CA properly, unlike the phone MQTT apps.
+6. Optional: configurable sleep interval via MQTT (would need a subscription — currently
    publish-only).
-6. ~~Move the sensor read loop into a dedicated FreeRTOS task~~ — **no longer applicable**;
+7. ~~Move the sensor read loop into a dedicated FreeRTOS task~~ — **no longer applicable**;
    that need was specific to the old always-on architecture (sensor loop gated behind
    blocking `wifi_init_sta()`). The deep-sleep pivot made `app_main` linear/single-pass,
    which resolves the underlying concern by itself.

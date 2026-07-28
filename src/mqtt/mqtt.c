@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdbool.h>
-#include "config.h"     // Pins definitions 
+#include "config.h"     // Pins definitions
 #include "driver/gpio.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -8,23 +8,22 @@
 #include "esp_log.h"
 #include "mqtt_client.h"
 
-
 #include "mqtt.h"
 #include "secrets.h"    // MQTT_URI
 
-#define MQTT_TOPIC  "esp32/sensor"   // single topic, JSON payload
+#define MQTT_TOPIC  "esp32/sensor"      // single topic, JSON payload
 
 static const char *TAG = "mqtt";
 
-// CA certificate embedded via board_build.embed_txtfiles (platformio.ini).
-// EMBED_TXTFILES NUL-terminates it, so no explicit length is needed.
+/* CA certificate embedded via board_build.embed_txtfiles (platformio.ini)
+   EMBED_TXTFILES NUL-terminates it, so no explicit length is needed */
 extern const uint8_t ca_crt_start[] asm("_binary_ca_crt_start");
 
 static esp_mqtt_client_handle_t s_client = NULL;
 static volatile bool s_connected = false;   // written by MQTT task, read by app_main
 
-// Runs in the context of the MQTT client task (not app_main!).
-// Keep it short: update state, log — no blocking calls.
+/* Runs in the context of the MQTT client task
+   Keep it short: update state, log — no blocking calls */
 static void mqtt_event_handler(void *arg, esp_event_base_t base,
                                int32_t event_id, void *event_data)
 {
@@ -48,6 +47,9 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base,
     }
 }
 
+/* Configure and start the client. Connecting happens asynchronously in the
+   background, so this returns long before the broker is actually reachable
+   mqtts:// in MQTT_URI selects TLS; the broker is verified against the embedded CA */
 void mqtt_start(void)
 {
     const esp_mqtt_client_config_t cfg = {
@@ -63,26 +65,30 @@ void mqtt_start(void)
     ESP_ERROR_CHECK(esp_mqtt_client_start(s_client));
 }
 
+// Format the reading as a JSON payload and publish it
 esp_err_t mqtt_publish_reading(float temperature, float humidity)
 {
     if (s_client == NULL || !s_connected) {
-        return ESP_ERR_INVALID_STATE;   // no broker — skip, next reading in 2 s
+        return ESP_ERR_INVALID_STATE;   // No broker: drop this reading
     }
 
     char json_payload[48];
-
     int len = snprintf(json_payload, sizeof(json_payload),
     "{\"t\":%.2f,\"h\":%.2f}", temperature, humidity);
 
+    // len >= sizeof means the payload was truncated
     if (len < 0 || len >= (int)sizeof(json_payload)) {
         return ESP_FAIL;
     }
 
-    // QoS 0, no retain: fire-and-forget, a lost sample is replaced in 2 s anyway
+    // QoS 0, no retain: fire-and-forget, a fresh reading follows next wake anyway
     int msg_id = esp_mqtt_client_publish(s_client, MQTT_TOPIC, json_payload, len, 0, 0);
     return (msg_id < 0) ? ESP_FAIL : ESP_OK;
 }
 
+/* Poll until the broker is connected, or give up after timeout_ms
+   Needed because mqtt_start() connects asynchronously while deep sleep gives
+   only one shot at publishing — without this wait the publish would be skipped */
 esp_err_t mqtt_wait_for_connection(uint32_t timeout_ms) {
 
 const TickType_t step = pdMS_TO_TICKS(100);
@@ -99,6 +105,9 @@ while(!s_connected) {
 return ESP_OK;
 }
 
+/* Clean shutdown before deep sleep or a reboot. Closing the TLS/TCP connection
+   politely keeps the broker from logging an abrupt drop, and keeps transport errors
+   out of the next boot log */
 void mqtt_stop(void)
 {
     if (s_client) {

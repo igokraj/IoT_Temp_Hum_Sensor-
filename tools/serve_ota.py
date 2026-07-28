@@ -1,10 +1,12 @@
-"""Serve firmware.bin over HTTPS for OTA.
+"""
+Serve firmware.bin over HTTPS for OTA.
 
 Reuses the broker's certificate: same host, same address, and its SAN already
 carries the IP the device dials, so no extra certificate is needed.
 
 Paths are derived from this file's location, so run it from anywhere:
     python tools/serve_ota.py
+    
 """
 
 import functools
